@@ -596,6 +596,12 @@ function serialize(node) {
 const PROBE = String.raw`
 (function(){
 try{
+  // 测量前先把动画停掉：光晕/播放键用的是 CSS transform 动画（np-panel-flow 等），
+  // getBoundingClientRect() 拿到的是动画中途的位置，静态断言就会时红时绿。
+  // 停掉之后拿到的才是「样式里写的」几何，46px 这种断言才有意义。
+  var noAnim=document.createElement('style');
+  noAnim.textContent='*{animation:none!important;transition:none!important}';
+  (document.head||document.documentElement).appendChild(noAnim);
   function R(el){ if(!el) return null; var r=el.getBoundingClientRect(); return {l:+r.left.toFixed(2),t:+r.top.toFixed(2),r:+r.right.toFixed(2),b:+r.bottom.toFixed(2),w:+r.width.toFixed(2),h:+r.height.toFixed(2)}; }
   function q(s){ return document.querySelector(s); }
   function qa(s){ return Array.prototype.slice.call(document.querySelectorAll(s)); }

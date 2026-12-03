@@ -121,6 +121,21 @@ try {
     check('账号信息', acc.json?.code === 200 && acc.json?.profile?.userId > 0, acc.text.slice(0, 120))
     const uid = acc.json?.profile?.userId
 
+    // 扫码成功后客户端会 POST /cookie 保存登录态。服务离线时这一步以前会误判成
+    // 「Cookie 无效」（账号接口只带 MUSIC_U 会回 200 但 profile 为 null），
+    // 现在补了客户端指纹，必须能校验通过 —— 这是「下载就能登录」的关键一步。
+    const saved = await fetch(`${base}/cookie`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ cookie: seed.cookie }),
+    })
+    const savedJson = await saved.json().catch(() => null)
+    check(
+      '离线时 POST /cookie 能校验通过（扫码登录的保存步）',
+      saved.status === 200 && savedJson?.ok === true && Number(savedJson?.userId) > 0,
+      JSON.stringify({ status: saved.status, ok: savedJson?.ok, userId: savedJson?.userId }),
+    )
+
     const pls = await getJson(`${q('/user/playlist')}&uid=${uid}&limit=5&offset=0`)
     const playlist = pls.json?.playlist
     check('歌单列表', pls.json?.code === 200 && Array.isArray(playlist) && playlist.length > 0, pls.text.slice(0, 160))

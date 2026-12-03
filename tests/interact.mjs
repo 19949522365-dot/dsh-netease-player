@@ -259,7 +259,11 @@ const rt = makeRuntime()
 const render = makeRenderer(rt)
 
 const store = {
+  // 第一条是故意塞的脏数据：0.6.2 之前 loadQueue 里 typeof s.id 写在 s && 前面，
+  // 这一条 null 会让 filter 抛 TypeError，被 catch 吞掉后**整个队列**变空。
+  // 现在还留在队列里说明只跳过了脏的那条（后面「2 首」之类的断言会跟着变红）。
   'np.queue.v1': JSON.stringify([
+    null,
     { id: 210049, name: '稻香', artist: '周杰伦', album: '魔杰座', cover: '', duration: 223000, fee: 0 },
     { id: 186016, name: '晴天', artist: '周杰伦', album: '叶惠美', cover: '', duration: 269000, fee: 0 },
   ]),
@@ -546,14 +550,35 @@ if (vol) {
   tree = await renderAll()
 }
 
-// 16. 队列里删歌：两首删一首 → 计数变 1 首
+// 16. 队列里删歌：切到最后一首再删它（0.6.2 修的边界）
 click(byText(tree, 'np-tab', '队列'))
 tree = await renderAll()
 const panelQ = findByClass(tree, 'np-panel')
 check('队列页显示 2 首', !!panelQ && textOf(panelQ).indexOf('2 首') >= 0, panelQ ? textOf(panelQ).slice(0, 40) : '')
+
+// 先点「下一首」落到队列最后一首（晴天，index=1），再删它 ——
+// 这就是以前会留下「未在播放 + 还在播」混合状态的路径。
+let nextBtn = null
+walk(tree, (n) => {
+  if (!nextBtn && n.props && n.props.title === '下一首' && typeof n.props.onClick === 'function') nextBtn = n
+})
+check('底栏有「下一首」键', !!nextBtn)
+if (nextBtn) {
+  click(nextBtn)
+  tree = await renderAll()
+}
+const panelQ1 = findByClass(tree, 'np-panel')
+const nowTitle = findByClass(tree, 'np-now-title')
+check('切到最后一首（晴天）', !!nowTitle && textOf(nowTitle).indexOf('晴天') >= 0, nowTitle ? textOf(nowTitle) : '')
+
 let trash = null
-walk(panelQ, (n) => {
-  if (!trash && n.props && n.props.title === '从队列移除') trash = n
+walk(panelQ1, (n) => {
+  if (trash) return
+  if (n.props && typeof n.props.className === 'string' && n.props.className.indexOf('np-row--current') >= 0) {
+    walk(n, (m) => {
+      if (!trash && m.props && m.props.title === '从队列移除') trash = m
+    })
+  }
 })
 check('队列行有移除按钮', !!trash)
 if (trash) {
@@ -561,6 +586,10 @@ if (trash) {
   tree = await renderAll()
   const panelQ2 = findByClass(tree, 'np-panel')
   check('删掉一首后剩 1 首', !!panelQ2 && textOf(panelQ2).indexOf('1 首') >= 0, panelQ2 ? textOf(panelQ2).slice(0, 40) : '')
+  const title2 = findByClass(tree, 'np-now-title')
+  check('底栏落到剩下那首，而不是「未在播放」', !!title2 && textOf(title2).indexOf('稻香') >= 0, title2 ? textOf(title2) : '')
+  const bar2 = findByClass(tree, 'np-bar')
+  check('后面没歌了就停下（底栏不再挂 playing 态）', !!bar2 && String(bar2.props.className).indexOf('np-bar--playing') < 0, bar2 ? String(bar2.props.className) : '')
 }
 
 // 17. 点到「歌词」页签能铺满
